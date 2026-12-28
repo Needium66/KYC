@@ -1,0 +1,108 @@
+// ============================================================
+// KYC — Firestore Security Rules
+// ============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── KYC Sessions ──────────────────────────────────────────
+    match /kyc_sessions/{kyc_id} {
+
+      // Customer can read their own KYC session
+      allow read: if request.auth != null &&
+                     (resource.data.user_uid == request.auth.uid ||
+                      request.auth.token.admin == true ||
+                      request.auth.token.compliance_officer == true);
+
+      // Only authenticated users can create (backend validates ownership)
+      allow create: if request.auth != null &&
+                       request.resource.data.user_uid == request.auth.uid;
+
+      // Updates only allowed by backend service account or admins
+      allow update: if request.auth != null &&
+                       (request.auth.token.service_account == true ||
+                        request.auth.token.admin == true);
+
+      // No direct deletes (retain per BSA 5-year rule)
+      allow delete: if false;
+    }
+
+    // ── KYC Documents Metadata ────────────────────────────────
+    match /kyc_documents/{doc_id} {
+      allow read: if request.auth != null &&
+                     (resource.data.user_uid == request.auth.uid ||
+                      request.auth.token.admin == true);
+      allow write: if request.auth != null &&
+                      request.auth.token.service_account == true;
+    }
+
+    // ── Audit Trail (append-only) ─────────────────────────────
+    match /audit_logs/{log_id} {
+      allow read:   if request.auth.token.admin == true;
+      allow create: if request.auth.token.service_account == true;
+      allow update: if false;  // Immutable
+      allow delete: if false;  // Immutable
+    }
+
+    // ── Compliance Alerts ─────────────────────────────────────
+    match /compliance_alerts/{alert_id} {
+      allow read:  if request.auth.token.compliance_officer == true ||
+                      request.auth.token.admin == true;
+      allow write: if request.auth.token.service_account == true;
+    }
+
+    // ── Risk Scores (read-only for customers, write via agent) ─
+    match /risk_assessments/{assessment_id} {
+      allow read:  if request.auth != null &&
+                      resource.data.user_uid == request.auth.uid;
+      allow write: if request.auth.token.service_account == true;
+    }
+  }
+}
+
+// ============================================================
+// Google Cloud Storage — CORS configuration reference
+// Apply via PowerShell after infrastructure deploy:
+//   gsutil cors set infrastructure\cors.json gs://$project_id-kyc-documents
+// ============================================================
+// cors.json content:
+// [
+//   {
+//     "origin": [
+//       "https://$project_id.web.app",
+//       "https://$project_id.firebaseapp.com",
+//       "http://localhost:3000"
+//     ],
+//     "method": ["PUT", "GET"],
+//     "maxAgeSeconds": 3600,
+//     "responseHeader": ["Content-Type", "x-goog-meta-kyc-id", "x-goog-meta-doc-type"]
+//   }
+// ]
+
+// ============================================================
+// Firebase Hosting reference (firebase.json is auto-generated
+// by deploy.ps1 — this is for documentation only)
+// ============================================================
+// {
+//   "hosting": {
+//     "public": "frontend",
+//     "ignore": ["firebase.json", "**/.*", "**/node_modules/**", "**/src/**"],
+//     "rewrites": [
+//       { "source": "/api/**", "run": { "serviceId": "kyc-api", "region": "us-central1" } },
+//       { "source": "**", "destination": "/index.html" }
+//     ],
+//     "headers": [
+//       {
+//         "source": "**",
+//         "headers": [
+//           { "key": "X-Frame-Options", "value": "DENY" },
+//           { "key": "X-Content-Type-Options", "value": "nosniff" },
+//           { "key": "Strict-Transport-Security", "value": "max-age=31536000; includeSubDomains" },
+//           { "key": "Content-Security-Policy", "value": "default-src 'self' https://*.googleapis.com https://*.firebase.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com" },
+//           { "key": "Permissions-Policy", "value": "camera=(self), microphone=(self)" }
+//         ]
+//       }
+//     ]
+//   }
+// }

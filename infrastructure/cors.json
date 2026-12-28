@@ -1,0 +1,16 @@
+[
+  {
+    "origin": [
+      "https://$project_id.web.app",
+      "https://$project_id.firebaseapp.com",
+      "http://localhost:3000"
+    ],
+    "method": ["PUT", "GET", "OPTIONS"],
+    "maxAgeSeconds": 3600,
+    "responseHeader": [
+      "Content-Type",
+      "x-goog-meta-kyc-id",
+      "x-goog-meta-doc-type"
+    ]
+  }
+]

@@ -1,0 +1,74 @@
+# ============================================================
+# KYC — Infrastructure & Deployment Configuration
+# Google Cloud Platform + Firebase
+# ============================================================
+
+# ── Cloud Run Services ──────────────────────────────────────
+
+# 1. API Service (FastAPI backend)
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kyc-api
+  namespace: $project_id
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/execution-environment: gen2
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "100"
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      serviceAccountName: kyc-api-sa@$project_id.iam.gserviceaccount.com
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      containers:
+      - image: gcr.io/$project_id/kyc-api:latest
+        ports:
+        - containerPort: 8080
+        env:
+        - name: GCP_PROJECT_ID
+          value: $project_id
+        - name: GCP_LOCATION
+          value: us-central1
+        - name: AGENT_SERVICE_URL
+          value: https://$project_id-agent-xxxxx-uc.a.run.app
+        resources:
+          limits:
+            cpu: "4"
+            memory: "4Gi"
+        livenessProbe:
+          httpGet:
+            path: /health
+          initialDelaySeconds: 30
+          periodSeconds: 10
+
+---
+# 2. AI Agent Service (Gemini orchestrator)
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kyc-agent
+  namespace: $project_id
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "50"
+    spec:
+      serviceAccountName: kyc-agent-sa@$project_id.iam.gserviceaccount.com
+      timeoutSeconds: 600
+      containers:
+      - image: gcr.io/$project_id/kyc-agent:latest
+        env:
+        - name: GCP_PROJECT_ID
+          value: $project_id
+        resources:
+          limits:
+            cpu: "8"
+            memory: "8Gi"
